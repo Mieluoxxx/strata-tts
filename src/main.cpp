@@ -77,7 +77,7 @@ bool load_prefix_disk(const std::string& path, strata_tts::BackboneSnapshot& b, 
 
 void print_usage() {
     std::fprintf(stderr,
-        "Strata-TTS (Drama-3 Hybrid MoE + MiniMax Async Streaming TTS Engine)\n"
+        "Strata-TTS (Drama-3 Heterogeneous MoE + Async Streaming TTS Engine)\n"
         "Usage: strata-tts --model <drama3.gguf> --text <text> --out <out.wav> [options]\n"
         "  --vram-slots N        L1 GPU hot expert slots/layer (0..256, default 64)\n"
         "  --ram-slots N         L2 Pinned RAM warm slots/layer (<256 enables L3 NVMe SSD paging, default 256)\n"
@@ -87,7 +87,7 @@ void print_usage() {
         "  --no-tower-graph      Disable Audio Tower CUDA Graph capture\n"
         "  --full-lm-head        Keep full 252k LM head (default: 4097 audio-only rows, saves 540 MiB VRAM)\n"
         "  --codec-device cpu|gpu Fish DAC codec device (default cpu, saves 1.29 GiB VRAM)\n"
-        "  --no-async-codec      Disable MiniMax-style async chunked streaming codec overlap\n"
+        "  --no-async-codec      Disable async chunked streaming codec overlap\n"
         "  --first-chunk N       First streaming codec chunk frames for TTFA (default 4)\n"
         "  --chunk-frames N      Steady-state streaming codec chunk frames (default 8)\n"
         "  --load-profile PATH   Load STRP hot-expert prewarm profile from SSD\n"
@@ -257,7 +257,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    // Start MiniMax-style async chunked streaming codec thread
+    // Start async chunked streaming codec thread
     frontend.begin_stream(opt.async_codec, opt.codec_first_chunk, opt.codec_chunk_frames, t_gen0);
 
     // Autoregressive generation loop
@@ -313,7 +313,7 @@ int main(int argc, char** argv) {
         recent.push_back(next[0]);
         if (recent.size() > 16) recent.pop_front();
 
-        // Push frame to MiniMax-style async streaming codec immediately!
+        // Push frame to async streaming codec immediately!
         frontend.push_frame(next);
         current = next;
 

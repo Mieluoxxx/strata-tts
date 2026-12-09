@@ -739,7 +739,7 @@ void Drama3Backbone::run_tokens(const float* host_emb, int T, float* host_hidden
             quantize_q8_1_tiled(d_sh_, d_q8_, SFF, T, stream_);
             mm_q8(L.sh_down, d_q8_, d_sy_, T);
         } else {
-            // TRUE IN-LAYER HYBRID OVERLAP (Strata + MiniMax compute overlap):
+            // TRUE IN-LAYER HYBRID OVERLAP (GPU L1-hit + Shared Expert concurrent with CPU L2/L3 misses):
             // 1. Async D2H copy of tiny routed IDs (32 B) + activation (8 KB for T=1)
             CK(cudaMemcpyAsync(h_ids_pin_, d_ids_, (size_t)T * Kp * sizeof(int32_t), cudaMemcpyDeviceToHost, stream_));
             CK(cudaMemcpyAsync(h_act_pin_, d_h_, (size_t)T * H * sizeof(float), cudaMemcpyDeviceToHost, stream_));

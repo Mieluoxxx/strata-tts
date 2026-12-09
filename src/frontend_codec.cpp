@@ -29,7 +29,7 @@ struct Drama3FrontendAndCodec::Impl {
     std::unique_ptr<engine::codecs::FishDacCodecRuntime> codec;
     bool use_gpu = false;
 
-    // Async chunked streaming state (MiniMax-style low-TTFA pipeline)
+    // Async chunked streaming state (low-TTFA pipeline)
     bool async_mode = true;
     int first_chunk = 4;
     int steady_chunk = 8;

@@ -86,7 +86,7 @@ struct EngineOptions {
     bool kv_fp16 = true;        // FP16 KV cache for 10 FullAttn + 13 Tower layers
     bool q8_packed = false;     // Disable duplicate Q8_0 packed weight copies on 6GB cards (-1.42 GiB VRAM)
 
-    // MiniMax-style async streaming codec controls
+    // Async chunked streaming codec controls
     std::string codec_device = "cpu"; // "cpu" saves 1.29 GiB VRAM, "gpu" for comparison
     bool async_codec = true;          // Async chunked streaming codec thread overlapped with AR
     int codec_first_chunk = 4;        // First chunk frames (~185 ms audio) for ultra-low TTFA

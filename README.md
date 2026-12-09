@@ -2,7 +2,7 @@
 
 **Built with Fish Audio.** *(Independent community project; not officially affiliated with or endorsed by Fish Audio, Strata, or audio.cpp.)*
 
-A high-performance, low-VRAM heterogeneous TTS inference engine for **Fish Audio Drama 3** (35B total / 3B active, 256-choose-8 Hybrid Gated DeltaNet + Full Attention MoE + 13-layer Codebook-MTP Audio Tower + 44.1 kHz Fish DAC, plus variable-expert pruned `IQ3_XXS` variants such as `drama3-small`), combining **Strata**, **MiniMax**, and **three-tier VRAM/RAM/NVMe SSD** acceleration techniques.
+A high-performance, low-VRAM heterogeneous TTS inference engine for **Fish Audio Drama 3** (35B total / 3B active, 256-choose-8 Hybrid Gated DeltaNet + Full Attention MoE + 13-layer Codebook-MTP Audio Tower + 44.1 kHz Fish DAC, plus variable-expert pruned `IQ3_XXS` variants such as `drama3-small`), combining **Strata**'s heterogeneous MoE kernels with **three-tier VRAM/RAM/NVMe SSD** execution, hybrid state SSD prefix snapshots, and async chunked streaming codec overlap.
 
 ## Key Innovations
 
@@ -15,7 +15,7 @@ A high-performance, low-VRAM heterogeneous TTS inference engine for **Fish Audio
   - Online FP16 -> `Q8_0` (W8A16) Audio Tower quantization at load (**2.12 GiB -> 1.13 GiB**, **27% faster** via DP4A MMVQ + CUDA Graph)
   - Chunked 128-frame prefill scratch budgeting (**~700 MiB** saved)
 
-### 2. MiniMax-Inspired Hybrid State Management & Streaming Overlap
+### 2. Hybrid State Prefix Snapshots & Async Chunked Streaming Overlap
 - **Hybrid Linear + Sparse Softmax State Checkpointing**: 30 Gated DeltaNet layers (constant-size recurrent state) + 10 Full Attention FP16 KV layers + 13 Audio Tower KV layers serialize to SSD (`.spfx`), cutting reference-audio voice cloning prefill from **2,382 ms -> 28.9 ms (82.4x speedup)**.
 - **Async Chunked Streaming Codec Pipeline**: Fish DAC 44.1 kHz decoding runs on an independent worker thread / CUDA stream (`first_chunk=4` frames ~185 ms audio, steady `8` frames), hiding **85.7%–99.9%** of vocoder latency behind autoregressive generation.
 

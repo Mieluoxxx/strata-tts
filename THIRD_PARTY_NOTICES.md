@@ -2,7 +2,7 @@
 
 **Built with Fish Audio.**
 
-Strata-TTS is an independent open-source inference engine released under the [MIT License](LICENSE). It is not officially affiliated with, sponsored by, or endorsed by Fish Audio (39 AI, INC.), Niko1221 / Strata, ShugoAI LLC / audio.cpp, or MiniMax.
+Strata-TTS is an independent open-source inference engine released under the [MIT License](LICENSE). It is not officially affiliated with, sponsored by, or endorsed by Fish Audio (39 AI, INC.), Niko1221 / Strata, or ShugoAI LLC / audio.cpp.
 
 Strata-TTS does **not** vendor third-party source code or redistribute model weights in this repository. When building or distributing compiled binaries, or when running third-party model weights, the following licenses and notices apply:
 

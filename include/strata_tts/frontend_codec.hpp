@@ -13,7 +13,7 @@
 
 namespace strata_tts {
 
-// Wraps Drama-3 Tokenizer, Reference Prompt Builder, and MiniMax-style Async Chunked Streaming Fish DAC Codec.
+// Wraps Drama-3 Tokenizer, Reference Prompt Builder, and Async Chunked Streaming Fish DAC Codec.
 // Runs Codec on CPU by default (saving 1.29 GiB VRAM on 6GB GPUs) with asynchronous overlap behind AR decoding.
 class Drama3FrontendAndCodec {
 public:
@@ -29,7 +29,7 @@ public:
     std::vector<Drama3Frame> build_prompt(const std::string& text, const std::string& ref_wav,
                                           const std::string& ref_text, int max_rows);
 
-    // Start async chunked streaming codec worker (MiniMax-style low-TTFA chunking: first_chunk=4, steady=8).
+    // Start async chunked streaming codec worker (low-TTFA chunking: first_chunk=4, steady=8).
     void begin_stream(bool async_overlap, int first_chunk_frames, int steady_chunk_frames,
                       std::chrono::steady_clock::time_point gen_start_time);
 
