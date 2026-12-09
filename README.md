@@ -1,6 +1,8 @@
 # Strata-TTS
 
-A high-performance, low-VRAM heterogeneous TTS inference engine for **Fish Audio Drama 3** (35B total / 3B active, 256-choose-8 Hybrid Gated DeltaNet + Full Attention MoE + 13-layer Codebook-MTP Audio Tower + 44.1 kHz Fish DAC), combining **Strata**, **MiniMax**, and **three-tier VRAM/RAM/NVMe SSD** acceleration techniques.
+**Built with Fish Audio.** *(Independent community project; not officially affiliated with or endorsed by Fish Audio, Strata, or audio.cpp.)*
+
+A high-performance, low-VRAM heterogeneous TTS inference engine for **Fish Audio Drama 3** (35B total / 3B active, 256-choose-8 Hybrid Gated DeltaNet + Full Attention MoE + 13-layer Codebook-MTP Audio Tower + 44.1 kHz Fish DAC, plus variable-expert pruned `IQ3_XXS` variants such as `drama3-small`), combining **Strata**, **MiniMax**, and **three-tier VRAM/RAM/NVMe SSD** acceleration techniques.
 
 ## Key Innovations
 
@@ -44,7 +46,24 @@ All numbers measured on the **same GPU (NVIDIA A800 80GB PCIe, exclusive), 8 CPU
 - **Cold miss**: Prefill `2,382.2 ms`, TTFA `2,803.5 ms`, RTF `0.983` (saves `.spfx` snapshot to SSD)
 - **Warm SSD hit**: Prefill **`28.9 ms` (82.4x faster)**, TTFA **`747.6 ms` (3.75x lower)**, RTF **`0.631` (1.59x realtime)**, L1 GPU hit **`70.6%`**
 
-> **Note on hardware scope**: Benchmarks above were measured on A800 + Xeon (8 threads). CUDA kernels compile cleanly for `sm_86` (RTX 3060); physical RTX 3060 6GB measurements are pending hardware testing.
+### Physical RTX 3060 Laptop 6GB Benchmarks (`drama3-small-IQ3_XXS.gguf`, 9.74 GiB)
+
+Measured on a physical **NVIDIA GeForce RTX 3060 Laptop GPU (6,144 MiB VRAM, `sm_86`, PCIe 3.0 x8) + AMD Ryzen 7 5800H (7 CPU threads) + 22 GiB RAM + NVMe SSD (Linux, 0 MB swap)** using [`pentacoxian-dev/drama3-small-GGUF`](https://huggingface.co/pentacoxian-dev/drama3-small-GGUF) (`drama3-small-IQ3_XXS.gguf`, 9.74 GiB, normally requiring 12 GB VRAM; variable 100/101/256 experts per layer, compact 4,097-row `lm_head`):
+
+| Engine / Profile | Peak VRAM (`nvidia-smi`) | RAM Expert Pool | Backbone (ms/f) | Tower (ms/f) | TTFA | **End-to-End RTF** | L1 / L2 / L3 Hit & Notes |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| `audio.cpp` v0.9.8 (GPU Codec + `cuda_perf`) | 5,926 MiB | — | — | — | — | **OOM** | Full-utterance Fish DAC graph OOMs on 6 GB |
+| `audio.cpp` v0.9.8 (CPU Codec + `cuda_perf`) | 4,196 MiB | — | — | — | — | 2.389 (0.42x) | 45.7 GB PCIe transfers (7.89 s staging) |
+| **`strata-tts` 3-Tier Extreme (`v=16, r=32`, GPU Codec)** | **5,290 MiB** | **1.44 GiB** | 31.70 ms | 5.64 ms | 1,039 ms | **0.928 (1.08x)** | 39% / 36% / **25% NVMe SSD** (18.8 GiB / 2.40 s) |
+| **`strata-tts` 3-Tier (`v=16, r=64`, GPU Codec)** | **5,294 MiB** | **2.87 GiB** | 25.85 ms | 5.52 ms | 976 ms | **0.814 (1.23x)** | 38% / 50% / **12% NVMe SSD** (7.7 GiB / 1.01 s) |
+| **`strata-tts` L1=16 + GPU Codec (STRP)** | **5,298 MiB** | 5.20 GiB | 21.68 ms | 5.65 ms | 846 ms | **0.696 (1.44x)** | 39% / 61% / 0% (100% codec overlap) |
+| **`strata-tts` L1=24 + GPU Codec (STRP)** | **5,618 MiB** | 5.20 GiB | **20.53 ms** | 5.83 ms | **841 ms** | **0.672 (1.49x)** | **48% / 52% / 0% (3.56x faster than `audio.cpp`)** |
+
+**Zero-Shot Voice Cloning + `.spfx` SSD Prefix Cache on RTX 3060 6GB** (10.3 s reference audio, `--vram-slots 16 --codec-device gpu --greedy`):
+- **Cold miss**: Peak VRAM `5,898 MiB`, Prefill `3,166.8 ms`, TTFA `3,436.7 ms`, RTF `0.929` (1.08x realtime)
+- **Warm `.spfx` SSD hit**: Peak VRAM `5,898 MiB`, Prefill **`14.8 ms` (214x faster)**, TTFA **`310.4 ms` (11.1x lower)**, RTF **`0.649` (1.54x realtime)**
+
+> **Note**: Disabling chunked async streaming codec (`--no-async-codec`) OOMs on 6 GB VRAM when allocating the ~1.02 GiB full-utterance Fish DAC decode graph — confirming that chunked streaming both hides 96%–100% of vocoder latency and reduces peak DAC VRAM enough to fit GPU codec on 6 GB cards.
 
 ---
 
@@ -91,7 +110,16 @@ cmake --build build -j
 Download a Drama-3 GGUF (e.g. `Jmica/Drama-3-GGUF` `drama-3-backbone-8bit-experts-Q2_K.gguf`), then run:
 
 ```bash
-# 6 GB VRAM profile (~5.36 GiB VRAM, 32 L1 hot expert slots/layer)
+# Physical RTX 3060 6GB profile with drama3-small-IQ3_XXS (~5.62 GiB VRAM, ~1.49x realtime)
+./build/strata-tts \
+  --model /path/to/drama3-small-IQ3_XXS.gguf \
+  --text "Running a 35B-class MoE TTS model faster than real time on a 6 GB laptop GPU." \
+  --vram-slots 24 --ram-slots 256 --cpu-threads 7 \
+  --tower-q8 --codec-device gpu \
+  --dump-profile speaker.strp \
+  --out output_3060_6gb.wav
+
+# 6 GB VRAM profile with full 256-expert Q2_K (~5.36 GiB VRAM, 32 L1 hot expert slots/layer)
 ./build/strata-tts \
   --model /path/to/drama-3-backbone-8bit-experts-Q2_K.gguf \
   --text "Hello! Running 35B MoE Drama 3 in under 6 GB of VRAM." \
@@ -125,6 +153,14 @@ Download a Drama-3 GGUF (e.g. `Jmica/Drama-3-GGUF` `drama-3-backbone-8bit-expert
   --out output_3tier.wav
 ```
 
-## License
+## License & Third-Party Notices
 
-Code in this repository is licensed under the [MIT License](LICENSE). Fish Audio Drama 3 weights are subject to the Fish Audio Community License v1.0.
+**Built with Fish Audio.**
+
+- **Strata-TTS source code**: [MIT License](LICENSE) (Copyright (c) 2026 Morgan Woods).
+- **Build-time dependencies** (not vendored in this repository):
+  - [Strata](https://github.com/Niko1221/Strata): MIT License (Copyright (c) 2026 Niko1221 and the Strata contributors).
+  - [audio.cpp](https://github.com/0xShug0/audio.cpp): Apache License 2.0 (Copyright 2026 ShugoAI LLC). Note: compiled binaries linking `audio.cpp` must include the Apache-2.0 license text and notices per Apache-2.0 Section 4.
+- **Model weights** (downloaded separately by the user): Fish Audio Drama 3 and derivatives (including `drama3-small`) are governed by the **Fish Audio Community License v1.0** (Copyright © 39 AI, INC. All Rights Reserved).
+
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for complete attribution details, binary distribution requirements, and usage restrictions.
