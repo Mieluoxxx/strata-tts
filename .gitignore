@@ -1,0 +1,30 @@
+# Build artifacts
+build/
+build-*/
+CMakeFiles/
+CMakeCache.txt
+*.o
+*.a
+*.so
+*.exe
+*.ninja
+.ninja_*
+
+# Generated audio, profiles, prefix caches, and model weights
+outputs/
+models/
+*.wav
+*.pcm
+*.gguf
+*.safetensors
+*.pth
+*.strp
+*.spfx
+*.bin
+
+# Editor / OS clutter
+.vscode/
+.idea/
+.DS_Store
+*~
+*.swp
