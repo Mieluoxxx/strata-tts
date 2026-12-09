@@ -29,6 +29,7 @@ public:
     ExpertTierManager& operator=(const ExpertTierManager&) = delete;
 
     struct LayerStorage {
+        int n_expert = 256;
         strata::kernels::NativeExpertLayout layout{};
         strata::kernels::cpu::NativeFmt cpu_fmt{};
         size_t stride = 0;

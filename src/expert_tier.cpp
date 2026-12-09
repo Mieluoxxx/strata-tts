@@ -31,6 +31,14 @@ inline size_t block_bytes(int t) {
         case 12: return 144;
         case 13: return 176;
         case 14: return 210;
+        case 16: return 66;
+        case 17: return 74;
+        case 18: return 98;
+        case 19: return 50;
+        case 20: return 18;
+        case 21: return 110;
+        case 22: return 82;
+        case 23: return 136;
         default: return 16;
     }
 }
@@ -80,7 +88,7 @@ bool ExpertTierManager::load_profile(const std::string& path, std::vector<std::v
     in.read(reinterpret_cast<char*>(&ver), 4);
     in.read(reinterpret_cast<char*>(&nl), 4);
     in.read(reinterpret_cast<char*>(&ne), 4);
-    if (!in || std::memcmp(magic, "STRP", 4) != 0 || ver != 1 || nl != (uint32_t)cfg_.n_layers || ne != (uint32_t)cfg_.n_expert) {
+    if (!in || std::memcmp(magic, "STRP", 4) != 0 || ver != 1 || nl != (uint32_t)cfg_.n_layers) {
         return false;
     }
     ranked_out.assign(nl, std::vector<int>(ne));
@@ -96,16 +104,20 @@ bool ExpertTierManager::save_profile(const std::string& path) const {
     std::ofstream out(path, std::ios::binary);
     if (!out) return false;
     const char magic[4] = {'S', 'T', 'R', 'P'};
-    const uint32_t ver = 1, nl = (uint32_t)cfg_.n_layers, ne = (uint32_t)cfg_.n_expert;
+    uint32_t max_ne = 0;
+    for (const auto& L : layers_) max_ne = std::max(max_ne, (uint32_t)L.n_expert);
+    const uint32_t ver = 1, nl = (uint32_t)cfg_.n_layers, ne = max_ne;
     out.write(magic, 4);
     out.write(reinterpret_cast<const char*>(&ver), 4);
     out.write(reinterpret_cast<const char*>(&nl), 4);
     out.write(reinterpret_cast<const char*>(&ne), 4);
     for (uint32_t l = 0; l < nl; ++l) {
-        std::vector<int32_t> order(ne);
+        const uint32_t lne = (uint32_t)layers_[l].n_expert;
+        std::vector<int32_t> order(lne);
         std::iota(order.begin(), order.end(), 0);
         const auto& sc = layers_[l].score;
         std::stable_sort(order.begin(), order.end(), [&](int32_t a, int32_t b) { return sc[(size_t)a] > sc[(size_t)b]; });
+        order.resize(ne, -1);
         out.write(reinterpret_cast<const char*>(order.data()), (std::streamsize)(ne * sizeof(int32_t)));
     }
     return (bool)out;
@@ -116,10 +128,6 @@ bool ExpertTierManager::init(const Drama3Gguf& gguf, const Drama3Config& cfg, co
     const auto t0 = Clock::now();
     gguf_ = &gguf;
     cfg_ = cfg;
-    const int ne = (int)cfg.n_expert;
-    const int v_slots = std::max(0, std::min(ne, opt.vram_slots));
-    const int r_slots = std::max(std::min(ne, std::max(v_slots, 16)), std::min(ne, opt.ram_slots));
-    all_vram_ = (v_slots == ne);
 
     std::vector<std::vector<int>> prewarm;
     bool has_prewarm = false;
@@ -137,6 +145,9 @@ bool ExpertTierManager::init(const Drama3Gguf& gguf, const Drama3Config& cfg, co
     const std::string root = "model_weights/model.language_model.layers.";
     vram_bytes_ = 0;
     ram_bytes_ = 0;
+    all_vram_ = true;
+    int total_experts = 0, total_vram_slots = 0, total_ram_slots = 0;
+    bool any_ssd_paging = false;
 
     for (int l = 0; l < (int)cfg.n_layers; ++l) {
         LayerStorage& L = layers_[(size_t)l];
@@ -145,13 +156,24 @@ bool ExpertTierManager::init(const Drama3Gguf& gguf, const Drama3Config& cfg, co
         const GgufTensor& tu = gguf.require(p + "up_proj.weight");
         const GgufTensor& td = gguf.require(p + "down_proj.weight");
 
+        const int ne = (int)tg.dims[2];
+        L.n_expert = ne;
+        const int v_slots = std::max(0, std::min(ne, opt.vram_slots));
+        const bool layer_all_vram = (v_slots == ne);
+        const int r_slots = layer_all_vram ? 0 : std::max(std::min(ne, std::max(v_slots, 16)), std::min(ne, opt.ram_slots));
+        if (!layer_all_vram) all_vram_ = false;
+        if (!layer_all_vram && r_slots < ne) any_ssd_paging = true;
+        total_experts += ne;
+        total_vram_slots += v_slots;
+        total_ram_slots += r_slots;
+
         if (!strata::kernels::native_expert_supported((int)tg.type, (int)td.type, cfg.hidden_size, cfg.moe_ff)) {
             err = "Unsupported expert quant types: " + std::string(Drama3Gguf::type_name(tg.type)) + "/" +
                   std::string(Drama3Gguf::type_name(td.type));
             return false;
         }
         L.layout = strata::kernels::native_expert_layout((int)tg.type, (int)td.type, cfg.hidden_size, cfg.moe_ff);
-        if (!all_vram_) {
+        if (!layer_all_vram) {
             if (!strata::kernels::cpu::native_fmt((int)tg.type, (int)td.type, cfg.hidden_size, cfg.moe_ff, L.cpu_fmt, err)) {
                 return false;
             }
@@ -169,7 +191,7 @@ bool ExpertTierManager::init(const Drama3Gguf& gguf, const Drama3Config& cfg, co
         L.file_off_d = td.abs_offset;
 
         L.vram_slots = v_slots;
-        L.ram_slots = all_vram_ ? 0 : r_slots;
+        L.ram_slots = r_slots;
         L.slot_of_vram.assign((size_t)ne, -1);
         L.vram_exp.assign((size_t)v_slots, -1);
         L.slot_of_ram.assign((size_t)ne, -1);
@@ -184,7 +206,7 @@ bool ExpertTierManager::init(const Drama3Gguf& gguf, const Drama3Config& cfg, co
                 return false;
             }
             vram_bytes_ += vb;
-            if (!all_vram_) {
+            if (!layer_all_vram) {
                 if (cudaMalloc(&L.d_slot_of, (size_t)ne * sizeof(int32_t)) != cudaSuccess) {
                     err = "cudaMalloc failed for L1 slot_of table";
                     return false;
@@ -193,7 +215,7 @@ bool ExpertTierManager::init(const Drama3Gguf& gguf, const Drama3Config& cfg, co
             }
         }
 
-        if (!all_vram_) {
+        if (!layer_all_vram) {
             const size_t rb = (size_t)L.ram_slots * L.stride;
             if (cudaHostAlloc(&L.h_slots, rb, cudaHostAllocDefault) != cudaSuccess) {
                 err = "cudaHostAlloc failed for L2 RAM expert pool at layer " + std::to_string(l);
@@ -205,20 +227,25 @@ bool ExpertTierManager::init(const Drama3Gguf& gguf, const Drama3Config& cfg, co
 
     // Populate L2 RAM & L1 VRAM (respecting STRP prewarm order if provided)
     std::vector<uint8_t> staging;
-    if (all_vram_) {
-        staging.resize((size_t)ne * layers_[0].stride);
-    }
 
     for (int l = 0; l < (int)cfg.n_layers; ++l) {
         LayerStorage& L = layers_[(size_t)l];
-        std::vector<int> order((size_t)ne);
+        const int ne = L.n_expert;
+        const bool layer_all_vram = (L.vram_slots == ne);
+        std::vector<int> order;
         if (has_prewarm) {
-            order = prewarm[(size_t)l];
-        } else {
+            order.reserve((size_t)ne);
+            for (int e : prewarm[(size_t)l]) {
+                if (e >= 0 && e < ne) order.push_back(e);
+            }
+        }
+        if ((int)order.size() != ne) {
+            order.resize((size_t)ne);
             std::iota(order.begin(), order.end(), 0);
         }
 
-        if (all_vram_) {
+        if (layer_all_vram) {
+            if (staging.size() < (size_t)ne * L.stride) staging.resize((size_t)ne * L.stride);
             #pragma omp parallel for schedule(static)
             for (int e = 0; e < ne; ++e) {
                 pack_expert_from_mmap(L, e, staging.data() + (size_t)e * L.stride);
@@ -258,11 +285,11 @@ bool ExpertTierManager::init(const Drama3Gguf& gguf, const Drama3Config& cfg, co
         jobs_.reserve(64);
     }
 
-    std::fprintf(stderr, "[strata-tts] ExpertTier ready in %.2f s: L1 VRAM %d/%d slots/layer (%.2f GiB), "
-                         "L2 Pinned RAM %d/%d slots/layer (%.2f GiB), L3 NVMe SSD %s, CPU threads=%d\n",
-                 ms_since(t0) / 1000.0, v_slots, ne, (double)vram_bytes_ / (1 << 30),
-                 all_vram_ ? 0 : r_slots, ne, (double)ram_bytes_ / (1 << 30),
-                 (!all_vram_ && r_slots < ne) ? "ACTIVE (pread paging)" : "standby (full RAM)",
+    std::fprintf(stderr, "[strata-tts] ExpertTier ready in %.2f s: L1 VRAM %d/%d total slots (%.2f GiB), "
+                         "L2 Pinned RAM %d/%d total slots (%.2f GiB), L3 NVMe SSD %s, CPU threads=%d\n",
+                 ms_since(t0) / 1000.0, total_vram_slots, total_experts, (double)vram_bytes_ / (1 << 30),
+                 total_ram_slots, total_experts, (double)ram_bytes_ / (1 << 30),
+                 any_ssd_paging ? "ACTIVE (pread paging)" : "standby (full RAM)",
                  all_vram_ ? 0 : opt.cpu_threads);
     return true;
 }
@@ -370,10 +397,10 @@ void ExpertTierManager::record_routes(int l, const int32_t* expert_ids, int coun
 
 void ExpertTierManager::rebalance(int max_swaps_per_layer, cudaStream_t stream) {
     if (all_vram_ || max_swaps_per_layer <= 0) return;
-    const int ne = (int)cfg_.n_expert;
     for (int l = 0; l < (int)cfg_.n_layers; ++l) {
         LayerStorage& L = layers_[(size_t)l];
-        if (L.vram_slots <= 0) continue;
+        const int ne = L.n_expert;
+        if (L.vram_slots <= 0 || L.vram_slots >= ne) continue;
 
         // Collect candidates outside L1 (that are already warm in L2 RAM so rebalance never stalls on SSD)
         std::vector<int> cold_in_vram;

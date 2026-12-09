@@ -150,6 +150,14 @@ const char* Drama3Gguf::type_name(uint32_t t) {
         case 12: return "Q4_K";
         case 13: return "Q5_K";
         case 14: return "Q6_K";
+        case 16: return "IQ2_XXS";
+        case 17: return "IQ2_XS";
+        case 18: return "IQ3_XXS";
+        case 19: return "IQ1_S";
+        case 20: return "IQ4_NL";
+        case 21: return "IQ3_S";
+        case 22: return "IQ2_S";
+        case 23: return "IQ4_XS";
         case 30: return "BF16";
         default: return "UNK";
     }
@@ -166,6 +174,14 @@ size_t Drama3Gguf::type_row_bytes(uint32_t t, int64_t n_in) {
         case 12: return (size_t)(n_in / 256) * 144;
         case 13: return (size_t)(n_in / 256) * 176;
         case 14: return (size_t)(n_in / 256) * 210;
+        case 16: return (size_t)(n_in / 256) * 66;
+        case 17: return (size_t)(n_in / 256) * 74;
+        case 18: return (size_t)(n_in / 256) * 98;
+        case 19: return (size_t)(n_in / 256) * 50;
+        case 20: return (size_t)(n_in / 32) * 18;
+        case 21: return (size_t)(n_in / 256) * 110;
+        case 22: return (size_t)(n_in / 256) * 82;
+        case 23: return (size_t)(n_in / 256) * 136;
         default:
             throw std::runtime_error("Unsupported GGML tensor type: " + std::to_string(t));
     }

@@ -502,6 +502,7 @@ bool Drama3Backbone::init(const Drama3Gguf& gguf, const Drama3Config& cfg, const
                 L.d_v_cache = static_cast<__half*>(gmalloc(kvb, true));
                 vram_kv_state_bytes_ += 2 * kvb;
             }
+            L.n_expert = (int)gguf.require(p + "mlp.gate.weight").dims[1];
             L.router = upload_f32(p + "mlp.gate.weight");
             L.sh_gate_inp = upload_f32(p + "mlp.shared_expert_gate.weight");
             L.sh_gate = upload_mat(p + "mlp.shared_expert.gate_proj.weight");
@@ -516,9 +517,11 @@ bool Drama3Backbone::init(const Drama3Gguf& gguf, const Drama3Config& cfg, const
             const int n_in = (int)t.dims[0];
             const size_t rb = Drama3Gguf::type_row_bytes(t.type, n_in);
             const uint8_t* src = gguf.data(t);
+            const bool already_compact = ((int)t.dims[1] == 1 + cfg.codebook_size);
+            if (already_compact) audio_head_only_ = true;
             const int n_out = audio_head_only_ ? (1 + cfg.codebook_size) : (int)t.dims[1];
             std::vector<uint8_t> sub((size_t)n_out * rb);
-            if (audio_head_only_) {
+            if (audio_head_only_ && !already_compact) {
                 std::memcpy(sub.data(), src + (size_t)cfg.eos_token_id * rb, rb);
                 std::memcpy(sub.data() + rb, src + (size_t)cfg.semantic_begin * rb, (size_t)cfg.codebook_size * rb);
             } else {
@@ -664,7 +667,6 @@ void Drama3Backbone::mm_f32_rows(const float* W_d, const float* x_d, float* y_d,
 void Drama3Backbone::run_tokens(const float* host_emb, int T, float* host_hidden_out, bool is_prefill) {
     const int H = (int)cfg_.hidden_size;
     const int Kp = (int)cfg_.top_k;
-    const int NE = (int)cfg_.n_expert;
     const int HK = (int)cfg_.ssm_k_heads;
     const int HV = (int)cfg_.ssm_v_heads;
     const int C = (int)cfg_.ssm_conv_channels;
@@ -716,12 +718,13 @@ void Drama3Backbone::run_tokens(const float* host_emb, int T, float* host_hidden
         quantize_q8_1_tiled(d_h_, d_xq8_, H, T, stream_);
 
         // Router & shared expert gate
+        const int NE = L.n_expert;
         mm_f32_rows(L.router, d_h_, d_rlogits_, H, NE, T);
         mm_f32_rows(L.sh_gate_inp, d_h_, d_sgate_, H, 1, T);
         k_router_topk<<<T, 256, 0, stream_>>>(d_rlogits_, d_ids_, d_ewts_, NE, Kp);
 
         const auto& LS = tier_.layer(l);
-        if (tier_.all_in_vram()) {
+        if (tier_.all_in_vram() || LS.vram_slots == NE) {
             // Fast all-GPU path
             k_group_l1_entries<<<1, 256, 0, stream_>>>(d_ids_, nullptr, LS.d_slots, LS.stride, T, Kp,
                                                        d_grp_ptr_, d_grp_start_, d_n_groups_, d_ent_dst_, d_ent_tok_);

@@ -87,6 +87,7 @@ private:
         const float* q_norm = nullptr;
         const float* k_norm = nullptr;
         // MoE
+        int n_expert = 256;
         const float* router = nullptr;
         const float* sh_gate_inp = nullptr;
         Mat sh_gate, sh_up, sh_down;
